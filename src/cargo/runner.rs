@@ -15,6 +15,7 @@ pub enum OutputChunk {
 
 pub struct RunnerHandle {
     pub tx_kill: oneshot::Sender<()>,
+    #[allow(dead_code)] // kept so the task handle is owned for its lifetime
     pub task: JoinHandle<ExitStatus>,
 }
 

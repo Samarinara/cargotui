@@ -7,11 +7,6 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-pub struct KeyBinding {
-    pub key: &'static str,
-    pub description: &'static str,
-}
-
 fn mode_name(mode: &AppMode) -> &'static str {
     match mode {
         AppMode::Menu => "Menu",

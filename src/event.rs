@@ -50,10 +50,10 @@ fn spawn_event_task(tx: mpsc::Sender<Event>, mut output_rx: Option<mpsc::Receive
                                         break;
                                     }
                                 }
-                                Ok(crossterm::event::Event::Resize(w, h)) => {
-                                    if tx_clone.send(Event::Resize(w, h)).await.is_err() {
-                                        break;
-                                    }
+                                Ok(crossterm::event::Event::Resize(w, h))
+                                    if tx_clone.send(Event::Resize(w, h)).await.is_err() =>
+                                {
+                                    break;
                                 }
                                 _ => {
                                     // Other crossterm events (mouse, focus, …) – ignore.
