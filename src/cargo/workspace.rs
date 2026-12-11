@@ -1,11 +1,13 @@
 use std::path::{Path, PathBuf};
 use toml::Value;
 
+#[allow(dead_code)] // parsed manifest data, read by tests and future views
 pub struct Workspace {
     pub root: PathBuf,
     pub manifest: Manifest,
 }
 
+#[allow(dead_code)] // parsed manifest data, read by tests and future views
 pub struct Manifest {
     pub name: String,
     pub members: Vec<String>,
@@ -15,6 +17,7 @@ pub struct Manifest {
     pub binaries: Vec<BinaryTarget>,
 }
 
+#[allow(dead_code)] // parsed manifest data, read by tests and future views
 pub struct Dependency {
     pub name: String,
     pub version: String,
@@ -28,6 +31,7 @@ pub enum DepSection {
     Build,
 }
 
+#[allow(dead_code)] // parsed manifest data, read by tests and future views
 pub struct BinaryTarget {
     pub name: String,
     pub path: Option<String>,

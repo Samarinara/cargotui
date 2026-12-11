@@ -10,6 +10,7 @@ use std::process::ExitStatus;
 
 pub struct OutputBuffer {
     pub history: VecDeque<CommandOutput>,
+    #[allow(dead_code)]
     pub current: usize,
     pub scroll_offset: usize,
     pub auto_scroll: bool,

@@ -131,12 +131,14 @@ pub enum AppMode {
     Running,
     Help,
     Confirm(ConfirmContext),
+    #[allow(dead_code)] // handled by the UI but not yet raised anywhere
     Error(String),
     DepBrowser(DepBrowserState),
     CratePicker(CratePickerState),
 }
 
 pub struct InputContext {
+    #[allow(dead_code)]
     pub spec: crate::ui::input::InputSpec,
     pub pending_action: Box<crate::cargo::CommandAction>,
 }
@@ -218,6 +220,7 @@ impl App {
         }
     }
 
+    #[cfg(test)]
     pub fn can_launch_command(&self) -> bool {
         self.runner.is_none()
     }

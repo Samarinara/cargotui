@@ -24,13 +24,6 @@ pub struct ValidationReport {
 }
 
 impl ValidationReport {
-    pub fn pass_count(&self) -> usize {
-        self.results
-            .iter()
-            .filter(|r| r.status == ValidationStatus::Pass)
-            .count()
-    }
-
     pub fn warn_count(&self) -> usize {
         self.results
             .iter()
@@ -338,14 +331,14 @@ pub fn run_validation(manifest_dir: &Path) -> ValidationReport {
     // name
     match get_str(&manifest, "name") {
         None => results.push(fail("name", "missing required field: name")),
-        Some(name) if name.is_empty() => results.push(fail("name", "missing required field: name")),
+        Some("") => results.push(fail("name", "missing required field: name")),
         Some(name) => results.extend(check_name(name)),
     }
 
     // version
     match get_str(&manifest, "version") {
         None => results.push(fail("version", "missing required field: version")),
-        Some(v) if v.is_empty() => results.push(fail("version", "missing required field: version")),
+        Some("") => results.push(fail("version", "missing required field: version")),
         Some(v) => {
             // 1.2.4 — semver check
             if is_valid_semver(v) {
@@ -359,9 +352,7 @@ pub fn run_validation(manifest_dir: &Path) -> ValidationReport {
     // description
     match get_str(&manifest, "description") {
         None => results.push(fail("description", "missing required field: description")),
-        Some(d) if d.is_empty() => {
-            results.push(fail("description", "missing required field: description"))
-        }
+        Some("") => results.push(fail("description", "missing required field: description")),
         Some(_) => results.push(pass("description", "description is present")),
     }
 
@@ -1082,7 +1073,7 @@ mod prop_tests {
         ) {
             if is_valid_semver(&s) {
                 // Strip pre-release/build metadata to get core
-                let core = s.splitn(2, |c| c == '-' || c == '+').next().unwrap_or(&s);
+                let core = s.split(['-', '+']).next().unwrap_or(&s);
                 let parts: Vec<&str> = core.split('.').collect();
                 prop_assert_eq!(parts.len(), 3, "Expected 3 parts in semver core '{}' from '{}'", core, s);
                 for part in &parts {

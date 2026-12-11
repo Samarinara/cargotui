@@ -6,6 +6,7 @@ pub struct MetadataTree {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)] // `dependencies` is only read by tests for now
 pub struct PackageInfo {
     pub name: String,
     pub version: String,
@@ -47,6 +48,7 @@ pub fn parse_metadata(json: &str) -> Result<MetadataTree, String> {
     Ok(MetadataTree { packages })
 }
 
+#[cfg(test)]
 pub fn format_tree(tree: &MetadataTree) -> Vec<String> {
     let mut lines = Vec::new();
     for pkg in &tree.packages {
