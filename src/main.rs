@@ -82,8 +82,15 @@ async fn run(
 fn main() {
     // Detect workspace — must be done before entering alternate screen so
     // error messages are visible in the normal terminal.
-    let workspace = match crate::cargo::workspace::find_workspace(&std::env::current_dir().unwrap())
-    {
+    let current_dir = match std::env::current_dir() {
+        Ok(dir) => dir,
+        Err(e) => {
+            eprintln!("Failed to determine current directory: {e}");
+            std::process::exit(1);
+        }
+    };
+
+    let workspace = match crate::cargo::workspace::find_workspace(&current_dir) {
         Ok(ws) => ws,
         Err(e) => {
             eprintln!("Error: {e}");
