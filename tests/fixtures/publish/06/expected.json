@@ -1,0 +1,12 @@
+{
+  "description": "path dep with version ok, path-only fails",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "not-ready",
+  "fail": [
+    "dep-path-only"
+  ],
+  "warn": [
+    "wf-auth-stored-token"
+  ]
+}

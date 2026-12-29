@@ -1,0 +1,14 @@
+{
+  "description": "workspace-inherited version",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "ready-offline",
+  "fail": [],
+  "warn": [
+    "wf-auth-stored-token"
+  ],
+  "not_checked": [
+    "cargo-version",
+    "wf-tag-version"
+  ]
+}

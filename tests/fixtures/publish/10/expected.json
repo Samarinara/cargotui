@@ -1,0 +1,10 @@
+{
+  "description": "expected env release present",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": "release",
+  "verdict": "ready-offline",
+  "fail": [],
+  "warn": [
+    "wf-auth-stored-token"
+  ]
+}

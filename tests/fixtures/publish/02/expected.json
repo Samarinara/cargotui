@@ -1,0 +1,12 @@
+{
+  "description": "no license",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "not-ready",
+  "fail": [
+    "license"
+  ],
+  "warn": [
+    "wf-auth-stored-token"
+  ]
+}

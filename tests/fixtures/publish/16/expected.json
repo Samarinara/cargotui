@@ -1,0 +1,10 @@
+{
+  "description": "echoed publish, token present (Instinct 2b)",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "not-ready",
+  "fail": [
+    "wf-publish-step"
+  ],
+  "warn": []
+}

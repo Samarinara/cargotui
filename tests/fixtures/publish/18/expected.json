@@ -1,0 +1,10 @@
+{
+  "description": "tag v0.2.* vs version 0.2.0 (Instinct 4 match)",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "ready-offline",
+  "fail": [],
+  "warn": [
+    "wf-auth-stored-token"
+  ]
+}

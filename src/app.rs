@@ -413,13 +413,13 @@ impl App {
                                                 ValidationStatus, format_report, run_validation,
                                             };
                                             let report = match &self.workspace {
-                                                None => ValidationReport {
-                                                    results: vec![ValidationResult {
+                                                None => {
+                                                    ValidationReport::new(vec![ValidationResult {
                                                         check: "workspace",
                                                         status: ValidationStatus::Fail,
                                                         message: "no workspace loaded".to_string(),
-                                                    }],
-                                                },
+                                                    }])
+                                                }
                                                 Some(ws) => run_validation(&ws.root),
                                             };
                                             let lines = format_report(&report);

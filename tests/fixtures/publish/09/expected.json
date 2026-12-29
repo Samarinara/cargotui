@@ -1,0 +1,10 @@
+{
+  "description": "no token",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "not-ready",
+  "fail": [
+    "wf-auth"
+  ],
+  "warn": []
+}

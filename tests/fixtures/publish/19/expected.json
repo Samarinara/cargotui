@@ -1,0 +1,12 @@
+{
+  "description": "workflow outside .github/workflows (Instinct 5)",
+  "workflow": "ci/release.yml",
+  "expected_env": null,
+  "verdict": "not-ready",
+  "fail": [
+    "wf-location"
+  ],
+  "warn": [
+    "wf-auth-stored-token"
+  ]
+}

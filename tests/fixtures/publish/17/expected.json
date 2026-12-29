@@ -1,0 +1,12 @@
+{
+  "description": "tag v1.* vs version 0.2.0 (Instinct 4 mismatch)",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "not-ready",
+  "fail": [
+    "wf-tag-version"
+  ],
+  "warn": [
+    "wf-auth-stored-token"
+  ]
+}

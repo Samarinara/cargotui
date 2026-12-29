@@ -1,0 +1,12 @@
+{
+  "description": "token given as an env prefix whose value has spaces (closes the v2 known limit)",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "ready-offline",
+  "fail": [],
+  "warn": [
+    "wf-auth-stored-token"
+  ],
+  "not_checked": [],
+  "evidence": "FoundWithToken"
+}

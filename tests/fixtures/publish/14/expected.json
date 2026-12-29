@@ -1,0 +1,10 @@
+{
+  "description": "comment-only auth (Instinct 1)",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "not-ready",
+  "fail": [
+    "wf-auth"
+  ],
+  "warn": []
+}

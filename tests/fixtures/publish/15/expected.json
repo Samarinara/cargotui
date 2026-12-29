@@ -1,0 +1,10 @@
+{
+  "description": "dry-run publish only, token present (Instinct 2a)",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "not-ready",
+  "fail": [
+    "wf-publish-step"
+  ],
+  "warn": []
+}
