@@ -1,0 +1,10 @@
+{
+  "description": "token in env under a name cargo does not read",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "not-ready",
+  "fail": [
+    "wf-auth"
+  ],
+  "warn": []
+}

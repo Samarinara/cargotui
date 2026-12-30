@@ -1,0 +1,14 @@
+{
+  "description": "trusted publishing without id-token, branch trigger, no test",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "not-ready",
+  "fail": [
+    "wf-trigger",
+    "wf-trusted-id-token"
+  ],
+  "warn": [
+    "wf-test-before",
+    "wf-trigger-every-push"
+  ]
+}

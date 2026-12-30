@@ -1,0 +1,11 @@
+[package]
+name = "demo-crate"
+version = "0.2.0"
+edition = "2021"
+description = "An invented crate for checker fixtures."
+repository = "https://example.test/demo-crate"
+readme = "README.md"
+keywords = ["demo", "fixture"]
+categories = ["development-tools"]
+
+[dependencies]

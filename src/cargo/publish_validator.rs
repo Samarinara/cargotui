@@ -2,6 +2,9 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use std::path::Path;
 
+pub mod workflow;
+use workflow::CrateVersion;
+
 // ── Types ────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq)]
@@ -9,6 +12,19 @@ pub enum ValidationStatus {
     Pass,
     Warn,
     Fail,
+    /// The checker could not read something, so it cannot say pass or fail.
+    /// Never produced by a pass path; always keeps the headline off "passed".
+    NotChecked,
+}
+
+/// What publish detection positively found. Only the workflow detection pass
+/// sets this; the "ready" headline requires `FoundWithToken`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum PublishEvidence {
+    #[default]
+    None,
+    FoundNoToken,
+    FoundWithToken,
 }
 
 #[derive(Debug, Clone)]
@@ -21,35 +37,100 @@ pub struct ValidationResult {
 #[derive(Debug, Clone)]
 pub struct ValidationReport {
     pub results: Vec<ValidationResult>,
+    pub publish_evidence: PublishEvidence,
+}
+
+// ── Headlines ────────────────────────────────────────────────────────────────
+// The six headline templates live here and nowhere else. "ready" appears in
+// exactly one of them (the clean, verified one); "passed" appears in none of
+// the branches reachable with a NotChecked item.
+
+/// Any Fail. `{f}` errors, `{w}` warnings; `{n}` not-checked suffix added when n > 0.
+pub const HEADLINE_FAILED: &str = "Validation failed: {f} error(s), {w} warning(s)";
+pub const HEADLINE_FAILED_NOT_CHECKED_SUFFIX: &str = ", {n} not checked";
+/// No Fail, any NotChecked. Warning suffix added when w > 0.
+pub const HEADLINE_INCOMPLETE: &str = "Validation incomplete: {n} item(s) not checked";
+pub const HEADLINE_INCOMPLETE_WARN_SUFFIX: &str = ", {w} warning(s)";
+/// No Fail, no NotChecked, some Warn, evidence FoundWithToken.
+pub const HEADLINE_WARN_VERIFIED: &str = "Checks passed with {w} warning(s), publish verified";
+/// No Fail, no NotChecked, some Warn, any other evidence.
+pub const HEADLINE_WARN_NOT_VERIFIED: &str =
+    "Checks passed with {w} warning(s), publish not verified";
+/// Clean report with evidence FoundWithToken. The only "ready" headline.
+pub const HEADLINE_READY: &str = "All checks passed, ready to publish";
+/// Clean report with any other evidence.
+pub const HEADLINE_CLEAN_NOT_VERIFIED: &str = "Checks passed, publish not verified";
+
+/// Shown under the results; facts no offline check can settle. Not counted.
+pub const OFFLINE_LIMITS_NOTE: &str = "Not checkable offline: crate name availability on crates.io, whether a first publish succeeds, whether GitHub runs the workflow";
+
+fn fill(t: &str, f: usize, w: usize, n: usize) -> String {
+    t.replace("{f}", &f.to_string())
+        .replace("{w}", &w.to_string())
+        .replace("{n}", &n.to_string())
 }
 
 impl ValidationReport {
+    /// A report with no publish evidence.
+    pub fn new(results: Vec<ValidationResult>) -> Self {
+        ValidationReport {
+            results,
+            publish_evidence: PublishEvidence::None,
+        }
+    }
+
+    fn count(&self, status: ValidationStatus) -> usize {
+        self.results.iter().filter(|r| r.status == status).count()
+    }
+
     pub fn warn_count(&self) -> usize {
-        self.results
-            .iter()
-            .filter(|r| r.status == ValidationStatus::Warn)
-            .count()
+        self.count(ValidationStatus::Warn)
     }
 
     pub fn fail_count(&self) -> usize {
-        self.results
-            .iter()
-            .filter(|r| r.status == ValidationStatus::Fail)
-            .count()
+        self.count(ValidationStatus::Fail)
     }
 
+    pub fn not_checked_count(&self) -> usize {
+        self.count(ValidationStatus::NotChecked)
+    }
+
+    /// The headline. First match wins: Fail, NotChecked, Warn (verified or
+    /// not), then clean (ready only with FoundWithToken).
     pub fn summary(&self) -> String {
-        let fails = self.fail_count();
-        let warns = self.warn_count();
-        if fails == 0 && warns == 0 {
-            "All checks passed — ready to publish".to_string()
-        } else if fails == 0 {
-            format!("Validation passed with {} warning(s)", warns)
-        } else {
-            format!(
-                "Validation failed: {} error(s), {} warning(s)",
-                fails, warns
+        let (f, w, n) = (
+            self.fail_count(),
+            self.warn_count(),
+            self.not_checked_count(),
+        );
+        let verified = self.publish_evidence == PublishEvidence::FoundWithToken;
+        if f > 0 {
+            let mut s = fill(HEADLINE_FAILED, f, w, n);
+            if n > 0 {
+                s.push_str(&fill(HEADLINE_FAILED_NOT_CHECKED_SUFFIX, f, w, n));
+            }
+            s
+        } else if n > 0 {
+            let mut s = fill(HEADLINE_INCOMPLETE, f, w, n);
+            if w > 0 {
+                s.push_str(&fill(HEADLINE_INCOMPLETE_WARN_SUFFIX, f, w, n));
+            }
+            s
+        } else if w > 0 {
+            fill(
+                if verified {
+                    HEADLINE_WARN_VERIFIED
+                } else {
+                    HEADLINE_WARN_NOT_VERIFIED
+                },
+                f,
+                w,
+                n,
             )
+        } else if verified {
+            HEADLINE_READY.to_string()
+        } else {
+            HEADLINE_CLEAN_NOT_VERIFIED.to_string()
         }
     }
 }
@@ -93,6 +174,14 @@ fn fail(check: &'static str, message: impl Into<String>) -> ValidationResult {
     ValidationResult {
         check,
         status: ValidationStatus::Fail,
+        message: message.into(),
+    }
+}
+
+fn not_checked(check: &'static str, message: impl Into<String>) -> ValidationResult {
+    ValidationResult {
+        check,
+        status: ValidationStatus::NotChecked,
         message: message.into(),
     }
 }
@@ -298,34 +387,96 @@ fn check_optional_fields(manifest: &toml::Value, manifest_dir: &Path) -> Vec<Val
 
 // ── Entry point ───────────────────────────────────────────────────────────────
 
-/// Reads and validates the `Cargo.toml` at `manifest_dir`.
-/// Never panics; always returns a `ValidationReport`.
-pub fn run_validation(manifest_dir: &Path) -> ValidationReport {
+/// New manifest checks from the release checker: publish disabled, and
+/// dependencies crates.io would refuse (git-only or path-only).
+fn check_publishability(manifest: &toml::Value) -> Vec<ValidationResult> {
+    let mut results = Vec::new();
+    match manifest.get("package").and_then(|p| p.get("publish")) {
+        Some(toml::Value::Boolean(false)) => results.push(fail(
+            "publish-false",
+            "publish = false; this crate cannot be published",
+        )),
+        Some(toml::Value::Array(a)) if a.is_empty() => results.push(fail(
+            "publish-false",
+            "publish = []; this crate cannot be published",
+        )),
+        _ => {}
+    }
+    let mut deps: Vec<(String, &toml::Value)> = Vec::new();
+    for sect in ["dependencies", "build-dependencies"] {
+        if let Some(t) = manifest.get(sect).and_then(|v| v.as_table()) {
+            deps.extend(t.iter().map(|(k, v)| (format!("{}.{}", sect, k), v)));
+        }
+    }
+    if let Some(targets) = manifest.get("target").and_then(|v| v.as_table()) {
+        for (tname, tbl) in targets {
+            for sect in ["dependencies", "build-dependencies"] {
+                if let Some(t) = tbl.get(sect).and_then(|v| v.as_table()) {
+                    deps.extend(
+                        t.iter()
+                            .map(|(k, v)| (format!("target.{}.{}.{}", tname, sect, k), v)),
+                    );
+                }
+            }
+        }
+    }
+    for (name, spec) in deps {
+        let Some(spec) = spec.as_table() else {
+            continue;
+        };
+        if spec.get("workspace").and_then(|v| v.as_bool()) == Some(true)
+            || spec.contains_key("version")
+        {
+            continue;
+        }
+        if spec.contains_key("git") {
+            results.push(fail(
+                "dep-git",
+                format!("{} is git-only; crates.io needs a version", name),
+            ));
+        } else if spec.contains_key("path") {
+            results.push(fail(
+                "dep-path-only",
+                format!("{} is path-only; crates.io needs a version", name),
+            ));
+        }
+    }
+    results
+}
+
+/// The manifest checks alone, plus the crate version for the workflow checks.
+/// Returns early with a single Fail when Cargo.toml is missing or not TOML.
+pub fn validate_manifest(manifest_dir: &Path) -> (Vec<ValidationResult>, CrateVersion, bool) {
     let manifest_path = manifest_dir.join("Cargo.toml");
 
     // 1.2.1 — Read and parse Cargo.toml
     let content = match std::fs::read_to_string(&manifest_path) {
         Ok(c) => c,
         Err(_) => {
-            return ValidationReport {
-                results: vec![fail("manifest", "Cargo.toml not found")],
-            };
+            return (
+                vec![fail("manifest", "Cargo.toml not found")],
+                CrateVersion::Unusable,
+                false,
+            );
         }
     };
 
     let manifest: toml::Value = match toml::from_str(&content) {
         Ok(v) => v,
         Err(e) => {
-            return ValidationReport {
-                results: vec![fail(
+            return (
+                vec![fail(
                     "manifest",
                     format!("Cargo.toml is not valid TOML: {}", e),
                 )],
-            };
+                CrateVersion::Unusable,
+                false,
+            );
         }
     };
 
     let mut results = Vec::new();
+    let mut version = CrateVersion::Unusable;
 
     // 1.2.2 — Required fields
     // name
@@ -335,16 +486,30 @@ pub fn run_validation(manifest_dir: &Path) -> ValidationReport {
         Some(name) => results.extend(check_name(name)),
     }
 
-    // version
-    match get_str(&manifest, "version") {
-        None => results.push(fail("version", "missing required field: version")),
-        Some("") => results.push(fail("version", "missing required field: version")),
-        Some(v) => {
-            // 1.2.4 — semver check
-            if is_valid_semver(v) {
-                results.push(pass("version", format!("version '{}' is valid semver", v)));
-            } else {
-                results.push(fail("version", "version is not a valid semver string"));
+    // version (a workspace-inherited version is not read, so it is NotChecked)
+    let inherited = manifest
+        .get("package")
+        .and_then(|p| p.get("version"))
+        .and_then(|v| v.get("workspace"))
+        .and_then(|w| w.as_bool())
+        == Some(true);
+    if inherited {
+        results.push(not_checked(
+            "cargo-version",
+            "version.workspace = true; the workspace root's version is not read",
+        ));
+    } else {
+        match get_str(&manifest, "version") {
+            None => results.push(fail("version", "missing required field: version")),
+            Some("") => results.push(fail("version", "missing required field: version")),
+            Some(v) => {
+                // 1.2.4 — semver check
+                if is_valid_semver(v) {
+                    results.push(pass("version", format!("version '{}' is valid semver", v)));
+                    version = CrateVersion::Known(v.to_string());
+                } else {
+                    results.push(fail("version", "version is not a valid semver string"));
+                }
             }
         }
     }
@@ -362,7 +527,26 @@ pub fn run_validation(manifest_dir: &Path) -> ValidationReport {
     // 1.2.6 — Optional recommended fields
     results.extend(check_optional_fields(&manifest, manifest_dir));
 
-    ValidationReport { results }
+    // publish = false, git-only and path-only dependencies
+    results.extend(check_publishability(&manifest));
+
+    (results, version, true)
+}
+
+/// Reads and validates the `Cargo.toml` at `manifest_dir`, then the workflows
+/// in `.github/workflows` beside it.
+/// Never panics; always returns a `ValidationReport`.
+pub fn run_validation(manifest_dir: &Path) -> ValidationReport {
+    let (mut results, version, parsed) = validate_manifest(manifest_dir);
+    if !parsed {
+        return ValidationReport::new(results);
+    }
+    let (wf_results, evidence, _outcome) = workflow::check_workflows_dir(manifest_dir, &version);
+    results.extend(wf_results);
+    ValidationReport {
+        results,
+        publish_evidence: evidence,
+    }
 }
 
 // ── Formatting ────────────────────────────────────────────────────────────────
@@ -377,6 +561,7 @@ pub fn format_report(report: &ValidationReport) -> Vec<Line<'static>> {
                 ValidationStatus::Pass => ("✓", Color::Green),
                 ValidationStatus::Warn => ("⚠", Color::Yellow),
                 ValidationStatus::Fail => ("✗", Color::Red),
+                ValidationStatus::NotChecked => ("?", Color::Magenta),
             };
             let symbol_span = Span::styled(symbol, Style::default().fg(color));
             let text_span = Span::raw(format!(" [{}] {}", r.check, r.message));
@@ -384,10 +569,18 @@ pub fn format_report(report: &ValidationReport) -> Vec<Line<'static>> {
         })
         .collect();
 
+    // What no offline check can settle (informational, not counted)
+    lines.push(Line::from(Span::styled(
+        OFFLINE_LIMITS_NOTE,
+        Style::default().fg(Color::DarkGray),
+    )));
+
     // Summary line
     let summary = report.summary();
     let summary_color = if report.fail_count() > 0 {
         Color::Red
+    } else if report.not_checked_count() > 0 {
+        Color::Magenta
     } else if report.warn_count() > 0 {
         Color::Yellow
     } else {
@@ -768,6 +961,7 @@ readme = "NONEXISTENT_README.md"
     #[test]
     fn test_format_report_symbols() {
         let report = ValidationReport {
+            publish_evidence: PublishEvidence::None,
             results: vec![
                 ValidationResult {
                     check: "test",
@@ -813,18 +1007,21 @@ readme = "NONEXISTENT_README.md"
     #[test]
     fn test_summary_all_pass() {
         let report = ValidationReport {
+            publish_evidence: PublishEvidence::None,
             results: vec![ValidationResult {
                 check: "test",
                 status: ValidationStatus::Pass,
                 message: "ok".to_string(),
             }],
         };
-        assert_eq!(report.summary(), "All checks passed — ready to publish");
+        // No publish evidence: clean, but never "ready".
+        assert_eq!(report.summary(), "Checks passed, publish not verified");
     }
 
     #[test]
     fn test_summary_mixed_warn_no_fail() {
         let report = ValidationReport {
+            publish_evidence: PublishEvidence::None,
             results: vec![
                 ValidationResult {
                     check: "test",
@@ -838,12 +1035,16 @@ readme = "NONEXISTENT_README.md"
                 },
             ],
         };
-        assert_eq!(report.summary(), "Validation passed with 1 warning(s)");
+        assert_eq!(
+            report.summary(),
+            "Checks passed with 1 warning(s), publish not verified"
+        );
     }
 
     #[test]
     fn test_summary_any_fail() {
         let report = ValidationReport {
+            publish_evidence: PublishEvidence::None,
             results: vec![ValidationResult {
                 check: "test",
                 status: ValidationStatus::Fail,
@@ -853,6 +1054,226 @@ readme = "NONEXISTENT_README.md"
         assert_eq!(
             report.summary(),
             "Validation failed: 1 error(s), 0 warning(s)"
+        );
+    }
+
+    // ── Headlines: one test per branch, plus the evidence and ruling tests ───
+
+    fn rep(f: usize, w: usize, n: usize, evidence: PublishEvidence) -> ValidationReport {
+        let mut results = vec![ValidationResult {
+            check: "t",
+            status: ValidationStatus::Pass,
+            message: "p".into(),
+        }];
+        for (count, status) in [
+            (f, ValidationStatus::Fail),
+            (w, ValidationStatus::Warn),
+            (n, ValidationStatus::NotChecked),
+        ] {
+            for _ in 0..count {
+                results.push(ValidationResult {
+                    check: "t",
+                    status: status.clone(),
+                    message: "x".into(),
+                });
+            }
+        }
+        ValidationReport {
+            results,
+            publish_evidence: evidence,
+        }
+    }
+
+    #[test]
+    fn headline_1_any_fail() {
+        assert_eq!(
+            rep(2, 1, 0, PublishEvidence::FoundWithToken).summary(),
+            fill(HEADLINE_FAILED, 2, 1, 0)
+        );
+        assert_eq!(
+            rep(1, 0, 0, PublishEvidence::None).summary(),
+            "Validation failed: 1 error(s), 0 warning(s)"
+        );
+        assert_eq!(
+            rep(1, 0, 3, PublishEvidence::None).summary(),
+            "Validation failed: 1 error(s), 0 warning(s), 3 not checked"
+        );
+    }
+
+    #[test]
+    fn headline_2_any_not_checked() {
+        assert_eq!(
+            rep(0, 0, 2, PublishEvidence::None).summary(),
+            fill(HEADLINE_INCOMPLETE, 0, 0, 2)
+        );
+        assert_eq!(
+            rep(0, 1, 2, PublishEvidence::FoundWithToken).summary(),
+            "Validation incomplete: 2 item(s) not checked, 1 warning(s)"
+        );
+    }
+
+    #[test]
+    fn headline_3_warn_publish_verified() {
+        assert_eq!(
+            rep(0, 2, 0, PublishEvidence::FoundWithToken).summary(),
+            fill(HEADLINE_WARN_VERIFIED, 0, 2, 0)
+        );
+    }
+
+    #[test]
+    fn headline_4_warn_publish_not_verified() {
+        assert_eq!(
+            rep(0, 2, 0, PublishEvidence::None).summary(),
+            fill(HEADLINE_WARN_NOT_VERIFIED, 0, 2, 0)
+        );
+        assert_eq!(
+            rep(0, 2, 0, PublishEvidence::FoundNoToken).summary(),
+            fill(HEADLINE_WARN_NOT_VERIFIED, 0, 2, 0)
+        );
+    }
+
+    #[test]
+    fn headline_5_clean_and_verified_is_ready() {
+        assert_eq!(
+            rep(0, 0, 0, PublishEvidence::FoundWithToken).summary(),
+            HEADLINE_READY
+        );
+        assert_eq!(HEADLINE_READY, "All checks passed, ready to publish");
+    }
+
+    #[test]
+    fn headline_6_clean_not_verified() {
+        assert_eq!(
+            rep(0, 0, 0, PublishEvidence::None).summary(),
+            HEADLINE_CLEAN_NOT_VERIFIED
+        );
+    }
+
+    /// Evidence case 1: zero fails, warnings and not-checked, no evidence: never "ready".
+    #[test]
+    fn evidence_none_clean_report_is_never_ready() {
+        let s = rep(0, 0, 0, PublishEvidence::None).summary().to_lowercase();
+        assert!(!s.contains("ready"), "{}", s);
+    }
+
+    /// Evidence case 2: a publish step with no token: never "ready".
+    #[test]
+    fn evidence_found_no_token_clean_report_is_never_ready() {
+        let s = rep(0, 0, 0, PublishEvidence::FoundNoToken)
+            .summary()
+            .to_lowercase();
+        assert!(!s.contains("ready"), "{}", s);
+    }
+
+    /// Pins the wording ruling: warnings plus a verified publish say "passed with", never "ready".
+    #[test]
+    fn ruling_warnings_with_verified_publish_are_passed_with_never_ready() {
+        let s = rep(0, 3, 0, PublishEvidence::FoundWithToken).summary();
+        assert!(s.contains("passed with"), "{}", s);
+        assert!(!s.to_lowercase().contains("ready"), "{}", s);
+    }
+
+    /// "passed" never appears while anything is NotChecked, for any evidence or counts.
+    #[test]
+    fn not_checked_never_says_passed() {
+        for ev in [
+            PublishEvidence::None,
+            PublishEvidence::FoundNoToken,
+            PublishEvidence::FoundWithToken,
+        ] {
+            for f in 0..2 {
+                for w in 0..3 {
+                    let s = rep(f, w, 1, ev).summary().to_lowercase();
+                    assert!(!s.contains("passed"), "{}", s);
+                    assert!(!s.contains("ready"), "{}", s);
+                }
+            }
+        }
+    }
+
+    /// "ready" appears in exactly one template.
+    #[test]
+    fn ready_appears_in_exactly_one_template() {
+        let all = [
+            HEADLINE_FAILED,
+            HEADLINE_FAILED_NOT_CHECKED_SUFFIX,
+            HEADLINE_INCOMPLETE,
+            HEADLINE_INCOMPLETE_WARN_SUFFIX,
+            HEADLINE_WARN_VERIFIED,
+            HEADLINE_WARN_NOT_VERIFIED,
+            HEADLINE_READY,
+            HEADLINE_CLEAN_NOT_VERIFIED,
+        ];
+        assert_eq!(
+            all.iter()
+                .filter(|t| t.to_lowercase().contains("ready"))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn not_checked_has_its_own_glyph() {
+        let report = rep(0, 0, 1, PublishEvidence::None);
+        let lines = format_report(&report);
+        let s: String = lines[1].spans.iter().map(|s| s.content.as_ref()).collect();
+        assert!(s.starts_with('?'), "{}", s);
+    }
+
+    #[test]
+    fn publish_false_and_bad_dependencies_fail() {
+        let report = validate_toml(
+            "[package]\nname = \"a\"\nversion = \"1.0.0\"\ndescription = \"d\"\nlicense = \"MIT\"\npublish = false\n\n[dependencies]\nx = { git = \"https://example.test/x.git\" }\ny = { path = \"y\" }\nz = { path = \"z\", version = \"1\" }\n",
+        );
+        for id in ["publish-false", "dep-git", "dep-path-only"] {
+            assert!(
+                report
+                    .results
+                    .iter()
+                    .any(|r| r.check == id && r.status == ValidationStatus::Fail),
+                "{}",
+                id
+            );
+        }
+        assert_eq!(
+            report
+                .results
+                .iter()
+                .filter(|r| r.check == "dep-path-only")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn workspace_version_is_not_checked_not_failed() {
+        let report = validate_toml(
+            "[package]\nname = \"a\"\nversion.workspace = true\ndescription = \"d\"\nlicense = \"MIT\"\n",
+        );
+        assert!(
+            report
+                .results
+                .iter()
+                .any(|r| r.check == "cargo-version" && r.status == ValidationStatus::NotChecked)
+        );
+        assert!(
+            !report
+                .results
+                .iter()
+                .any(|r| r.check == "version" && r.status == ValidationStatus::Fail)
+        );
+    }
+
+    #[test]
+    fn manifest_without_workflows_is_never_ready() {
+        let report = validate_toml(
+            "[package]\nname = \"a\"\nversion = \"1.0.0\"\ndescription = \"d\"\nlicense = \"MIT\"\nreadme = \"Cargo.toml\"\nrepository = \"https://example.test/a\"\n",
+        );
+        assert_eq!(report.publish_evidence, PublishEvidence::None);
+        assert!(
+            !report.summary().to_lowercase().contains("ready"),
+            "{}",
+            report.summary()
         );
     }
 
@@ -1186,6 +1607,7 @@ mod prop_tests {
                     Just(ValidationStatus::Pass),
                     Just(ValidationStatus::Warn),
                     Just(ValidationStatus::Fail),
+                    Just(ValidationStatus::NotChecked),
                 ],
                 0..=20,
             ),
@@ -1198,7 +1620,7 @@ mod prop_tests {
                 }
             }).collect();
 
-            let report = ValidationReport { results: results.clone() };
+            let report = ValidationReport { publish_evidence: PublishEvidence::None, results: results.clone() };
             let lines = format_report(&report);
 
             // The last line is the summary; only check the first results.len() lines
@@ -1216,6 +1638,10 @@ mod prop_tests {
                     ValidationStatus::Fail => prop_assert!(
                         line_str.contains('✗'),
                         "Fail line {} should contain ✗, got: {}", i, line_str
+                    ),
+                    ValidationStatus::NotChecked => prop_assert!(
+                        line_str.starts_with('?'),
+                        "NotChecked line {} should start with ?, got: {}", i, line_str
                     ),
                 }
             }
@@ -1243,13 +1669,14 @@ mod prop_tests {
                 results.push(ValidationResult { check: "t", status: ValidationStatus::Pass, message: "p".to_string() });
             }
 
-            let report = ValidationReport { results };
+            let report = ValidationReport { publish_evidence: PublishEvidence::None, results };
             let summary = report.summary();
 
+            // No publish evidence here, so no branch may say "ready".
             if fail_count == 0 && warn_count == 0 {
-                prop_assert_eq!(summary, "All checks passed — ready to publish");
+                prop_assert_eq!(summary, "Checks passed, publish not verified");
             } else if fail_count == 0 {
-                prop_assert_eq!(summary, format!("Validation passed with {} warning(s)", warn_count));
+                prop_assert_eq!(summary, format!("Checks passed with {} warning(s), publish not verified", warn_count));
             } else {
                 prop_assert_eq!(
                     summary,

@@ -1,0 +1,14 @@
+{
+  "description": "clean publish step plus a step the reader cannot split (unbalanced quote) in the same file",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "ready-offline",
+  "fail": [],
+  "warn": [
+    "wf-auth-stored-token"
+  ],
+  "not_checked": [
+    "wf-run-unreadable"
+  ],
+  "evidence": "FoundWithToken"
+}

@@ -1,0 +1,14 @@
+{
+  "description": "six keywords, no readme or repository",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "not-ready",
+  "fail": [
+    "keywords-max"
+  ],
+  "warn": [
+    "links",
+    "readme",
+    "wf-auth-stored-token"
+  ]
+}

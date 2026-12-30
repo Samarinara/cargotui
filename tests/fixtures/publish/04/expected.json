@@ -1,0 +1,12 @@
+{
+  "description": "publish = false",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "not-ready",
+  "fail": [
+    "publish-false"
+  ],
+  "warn": [
+    "wf-auth-stored-token"
+  ]
+}

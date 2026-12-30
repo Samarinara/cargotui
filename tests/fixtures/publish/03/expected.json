@@ -1,0 +1,15 @@
+{
+  "description": "version 0.1",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "not-ready",
+  "fail": [
+    "version-semver"
+  ],
+  "warn": [
+    "wf-auth-stored-token"
+  ],
+  "not_checked": [
+    "wf-tag-version"
+  ]
+}

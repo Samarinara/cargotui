@@ -1,0 +1,8 @@
+{
+  "description": "trusted publishing done right, release trigger, test job via needs",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "ready-offline",
+  "fail": [],
+  "warn": []
+}

@@ -1,0 +1,12 @@
+{
+  "description": "readme points at a missing file",
+  "workflow": ".github/workflows/release.yml",
+  "expected_env": null,
+  "verdict": "not-ready",
+  "fail": [
+    "readme-file"
+  ],
+  "warn": [
+    "wf-auth-stored-token"
+  ]
+}

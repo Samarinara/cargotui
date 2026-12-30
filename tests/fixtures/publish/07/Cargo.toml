@@ -1,0 +1,10 @@
+[package]
+name = "demo-crate"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+description = "An invented crate for checker fixtures."
+keywords = ["a","b","c","d","e","f"]
+categories = ["development-tools"]
+
+[dependencies]
